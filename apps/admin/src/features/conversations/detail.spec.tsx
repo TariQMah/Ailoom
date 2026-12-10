@@ -17,6 +17,7 @@ vi.mock('@tanstack/react-router', async (importOriginal) => {
 import { strings } from '@/strings';
 import { mockApi } from '@/test/fetch';
 import { renderWithQuery } from '@/test/render';
+import { AGENT_MESSAGE_MAX_LENGTH } from '@app/shared';
 import type { AdminMessage, ConversationDetail as Detail, TraceDetail } from '@app/shared';
 
 import { ConversationDetail } from './components/conversation-detail';
@@ -500,5 +501,145 @@ describe('ConversationDetail', () => {
     expect(
       await screen.findByText(strings.conversations.detail.alreadyAssigned('Grace')),
     ).toBeInTheDocument();
+  });
+});
+
+describe('ConversationDetail reply length limit', () => {
+  it('sends a reply of exactly 4,000 characters and blocks one over the limit', async () => {
+    const calls = mockApi(routes());
+    renderWithQuery(<ConversationDetail workspaceId={WS} conversationId={CID} />);
+    const composer = await screen.findByLabelText(strings.conversations.detail.composer);
+    const atLimit = 'a'.repeat(AGENT_MESSAGE_MAX_LENGTH);
+    fireEvent.change(composer, { target: { value: atLimit } });
+    expect(
+      screen.getByText(
+        strings.conversations.detail.replyLength(
+          AGENT_MESSAGE_MAX_LENGTH,
+          AGENT_MESSAGE_MAX_LENGTH,
+        ),
+      ),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: strings.conversations.detail.send }));
+    await waitFor(() => {
+      expect(composer).toHaveValue('');
+    });
+    expect(
+      calls.find(
+        (call) =>
+          call.method === 'POST' &&
+          call.url === `/api/v1/workspaces/${WS}/conversations/${CID}/messages`,
+      )?.body,
+    ).toEqual({ content: atLimit });
+    const overLimit = 'a'.repeat(AGENT_MESSAGE_MAX_LENGTH + 1);
+    fireEvent.change(composer, { target: { value: overLimit } });
+    expect(
+      screen.getByText(
+        strings.conversations.detail.replyTooLong(
+          AGENT_MESSAGE_MAX_LENGTH + 1,
+          AGENT_MESSAGE_MAX_LENGTH,
+        ),
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: strings.conversations.detail.send }),
+    ).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: strings.conversations.detail.send }));
+    expect(composer).toHaveValue(overLimit);
+    expect(
+      calls.filter((call) => call.method === 'POST' && call.url.endsWith('/messages')),
+    ).toHaveLength(1);
+  });
+
+  it('blocks a Ctrl+Enter send over the limit and sends a valid reply with Ctrl+Enter', async () => {
+    const calls = mockApi(routes());
+    renderWithQuery(<ConversationDetail workspaceId={WS} conversationId={CID} />);
+    const composer = await screen.findByLabelText(strings.conversations.detail.composer);
+    const overLimit = 'a'.repeat(AGENT_MESSAGE_MAX_LENGTH + 1);
+    fireEvent.change(composer, { target: { value: overLimit } });
+    fireEvent.keyDown(composer, { key: 'Enter', ctrlKey: true });
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    expect(calls.some((call) => call.method === 'POST' && call.url.endsWith('/messages'))).toBe(
+      false,
+    );
+    expect(composer).toHaveValue(overLimit);
+    expect(
+      screen.getByText(
+        strings.conversations.detail.replyTooLong(
+          AGENT_MESSAGE_MAX_LENGTH + 1,
+          AGENT_MESSAGE_MAX_LENGTH,
+        ),
+      ),
+    ).toBeInTheDocument();
+    fireEvent.change(composer, { target: { value: 'Hello!' } });
+    fireEvent.keyDown(composer, { key: 'Enter', ctrlKey: true });
+    await waitFor(() => {
+      expect(composer).toHaveValue('');
+    });
+    expect(
+      calls.find(
+        (call) =>
+          call.method === 'POST' &&
+          call.url === `/api/v1/workspaces/${WS}/conversations/${CID}/messages`,
+      )?.body,
+    ).toEqual({ content: 'Hello!' });
+  });
+
+  it('shows an error for an oversized saved reply without sending it', async () => {
+    const overLimit = 'a'.repeat(AGENT_MESSAGE_MAX_LENGTH + 1);
+    const calls = mockApi({
+      ...routes(),
+      [`GET /api/v1/workspaces/${WS}/saved-replies`]: [
+        200,
+        [
+          {
+            id: REPLY_ID,
+            title: 'Greeting',
+            body: overLimit,
+            sortOrder: 0,
+            archivedAt: null,
+            updatedAt: '2026-11-18T00:00:00Z',
+          },
+        ],
+      ],
+    });
+    renderWithQuery(<ConversationDetail workspaceId={WS} conversationId={CID} />);
+    const composer = await screen.findByLabelText(strings.conversations.detail.composer);
+    await screen.findByRole('option', { name: 'Greeting' });
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: strings.conversations.detail.savedReplies }),
+      REPLY_ID,
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: strings.conversations.detail.insertSavedReply }),
+    );
+    expect(composer).toHaveValue(overLimit);
+    expect(
+      screen.getByText(
+        strings.conversations.detail.replyTooLong(
+          AGENT_MESSAGE_MAX_LENGTH + 1,
+          AGENT_MESSAGE_MAX_LENGTH,
+        ),
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: strings.conversations.detail.send }),
+    ).toBeDisabled();
+    expect(calls.some((call) => call.method === 'POST' && call.url.endsWith('/messages'))).toBe(
+      false,
+    );
+    fireEvent.change(composer, { target: { value: 'Hello!' } });
+    expect(
+      screen.queryByText(
+        strings.conversations.detail.replyTooLong(
+          AGENT_MESSAGE_MAX_LENGTH + 1,
+          AGENT_MESSAGE_MAX_LENGTH,
+        ),
+      ),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: strings.conversations.detail.send }),
+    ).not.toBeDisabled();
   });
 });
