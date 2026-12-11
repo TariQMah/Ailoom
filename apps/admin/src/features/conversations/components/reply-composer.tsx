@@ -26,6 +26,7 @@ export function ReplyComposer({
   latestMessageId,
   suggestedRepliesEnabled,
   existingSuggestion,
+  
 }: {
   workspaceId: string;
   conversationId: string;
@@ -36,8 +37,19 @@ export function ReplyComposer({
   existingSuggestion: SuggestedReplyArtifact | null;
 }) {
   const [content, setContent] = useState('');
-    const trimmedLength = content.trim().length;
-    const tooLong = trimmedLength > AGENT_MESSAGE_MAX_LENGTH;
+  const trimmedLength = content.trim().length;
+  const tooLong = trimmedLength > AGENT_MESSAGE_MAX_LENGTH;
+  const replyLengthText = strings.conversations.detail.replyLength(
+    trimmedLength,
+    AGENT_MESSAGE_MAX_LENGTH,
+  );
+  let tooLongMessage: string | null = null;
+  if (tooLong) {
+    tooLongMessage = strings.conversations.detail.replyTooLong(
+      trimmedLength,
+      AGENT_MESSAGE_MAX_LENGTH,
+    );
+  }
   const send = useSendAgentMessage(workspaceId, conversationId);
   const typing = useSetAgentTyping(workspaceId, conversationId);
   const upload = useUploadAgentFile(workspaceId, conversationId);
@@ -92,8 +104,8 @@ export function ReplyComposer({
 
   const submit = (): void => {
     if (send.isPending) return;
-        const result = agentMessageRequestSchema.safeParse({ content });
-        if (!result.success) return;
+    const result = agentMessageRequestSchema.safeParse({ content });
+    if (!result.success) return;
     stopTyping();
     send.mutate(result.data.content, {
       onSuccess: () => {
@@ -141,7 +153,7 @@ export function ReplyComposer({
           }
         }}
       />
-      <p className="text-xs text-muted-foreground">{strings.conversations.detail.replyLength(trimmedLength, AGENT_MESSAGE_MAX_LENGTH)}</p>
+      <p className="text-xs text-muted-foreground">{replyLengthText}</p>
       <div className="composer-toolbar flex flex-wrap items-center gap-2">
         <label className="text-sm">
           Attach file
@@ -212,7 +224,7 @@ export function ReplyComposer({
           {strings.conversations.detail.send}
         </Button>
         <FormAlert message={errorMessage(send.error)} />
-                <FormAlert message={tooLong ? strings.conversations.detail.replyTooLong(trimmedLength, AGENT_MESSAGE_MAX_LENGTH) : null} />
+        <FormAlert message={tooLongMessage} />
       </div>
       {suggestion.error ? <FormAlert message={errorMessage(suggestion.error)} /> : null}
       {suggested?.state === 'running' ? (
