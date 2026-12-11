@@ -703,7 +703,7 @@ describe('ConversationDetail reply length limit', () => {
     ).toHaveLength(1);
   });
 
-  it('blocks a Ctrl+Enter send over the limit and sends a valid reply with Ctrl+Enter', async () => {
+  it('blocks an over-limit Ctrl+Enter send and sends a valid reply', async () => {
     const calls = mockApi(routes());
     renderWithQuery(<ConversationDetail workspaceId={WS} conversationId={CID} />);
     const composer = await screen.findByLabelText(strings.conversations.detail.composer);
@@ -767,6 +767,68 @@ describe('ConversationDetail reply length limit', () => {
     await userEvent.click(
       screen.getByRole('button', { name: strings.conversations.detail.insertSavedReply }),
     );
+    expect(composer).toHaveValue(overLimit);
+    expect(
+      screen.getByText(
+        strings.conversations.detail.replyTooLong(
+          AGENT_MESSAGE_MAX_LENGTH + 1,
+          AGENT_MESSAGE_MAX_LENGTH,
+        ),
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: strings.conversations.detail.send }),
+    ).toBeDisabled();
+    expect(calls.some((call) => call.method === 'POST' && call.url.endsWith('/messages'))).toBe(
+      false,
+    );
+    fireEvent.change(composer, { target: { value: 'Hello!' } });
+    expect(
+      screen.queryByText(
+        strings.conversations.detail.replyTooLong(
+          AGENT_MESSAGE_MAX_LENGTH + 1,
+          AGENT_MESSAGE_MAX_LENGTH,
+        ),
+      ),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: strings.conversations.detail.send }),
+    ).not.toBeDisabled();
+  });
+
+  it('shows an error for an oversized AI suggestion without sending it', async () => {
+    const overLimit = 'a'.repeat(AGENT_MESSAGE_MAX_LENGTH + 1);
+    const artifact = {
+      id: '0193a111-2222-7333-8444-555555555560',
+      kind: 'suggested_reply',
+      state: 'ready',
+      sourceThroughMessageId: MESSAGE.id,
+      promptVersion: 'suggested-reply-v1',
+      traceId: '0193a111-2222-7333-8444-555555555561',
+      content: {
+        draft: overLimit,
+        insufficientContext: false,
+        citations: [],
+      },
+      error: null,
+      createdAt: '2026-11-18T10:00:00Z',
+    };
+    const calls = mockApi({
+      ...routes({ ...DETAIL, suggestedRepliesEnabled: true }),
+      [`POST /api/v1/workspaces/${WS}/conversations/${CID}/agent-assist/suggested-reply`]: [
+        200,
+        artifact,
+      ],
+    });
+    renderWithQuery(<ConversationDetail workspaceId={WS} conversationId={CID} />);
+    await userEvent.click(
+      await screen.findByRole('button', { name: strings.conversations.detail.suggestReply }),
+    );
+    await screen.findByRole('button', { name: strings.conversations.detail.insertSuggestion });
+    await userEvent.click(
+      screen.getByRole('button', { name: strings.conversations.detail.insertSuggestion }),
+    );
+    const composer = await screen.findByLabelText(strings.conversations.detail.composer);
     expect(composer).toHaveValue(overLimit);
     expect(
       screen.getByText(
