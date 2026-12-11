@@ -10,7 +10,7 @@ import { ratingSchema } from './ratings.js';
 import { agentReviewSchema } from './suggestions.js';
 
 /** Maximum characters in an agent's reply, after trimming. */
-export const AGENT_MESSAGE_MAX_LENGTH = 4_000;
+export const AGENT_MESSAGE_MAX_LENGTH: number = 4_000;
 
 /** `POST …/conversations/:conversationId/messages`: an agent's reply. */
 export const agentMessageRequestSchema = z.object({
