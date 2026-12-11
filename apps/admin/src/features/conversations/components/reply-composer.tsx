@@ -26,7 +26,6 @@ export function ReplyComposer({
   latestMessageId,
   suggestedRepliesEnabled,
   existingSuggestion,
-  
 }: {
   workspaceId: string;
   conversationId: string;

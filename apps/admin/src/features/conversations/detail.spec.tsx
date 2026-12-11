@@ -693,9 +693,7 @@ describe('ConversationDetail reply length limit', () => {
         ),
       ),
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: strings.conversations.detail.send }),
-    ).toBeDisabled();
+    expect(screen.getByRole('button', { name: strings.conversations.detail.send })).toBeDisabled();
     await userEvent.click(screen.getByRole('button', { name: strings.conversations.detail.send }));
     expect(composer).toHaveValue(overLimit);
     expect(
@@ -776,9 +774,7 @@ describe('ConversationDetail reply length limit', () => {
         ),
       ),
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: strings.conversations.detail.send }),
-    ).toBeDisabled();
+    expect(screen.getByRole('button', { name: strings.conversations.detail.send })).toBeDisabled();
     expect(calls.some((call) => call.method === 'POST' && call.url.endsWith('/messages'))).toBe(
       false,
     );
@@ -796,8 +792,9 @@ describe('ConversationDetail reply length limit', () => {
     ).not.toBeDisabled();
   });
 
-  it('shows an error for an oversized AI suggestion without sending it', async () => {
-    const overLimit = 'a'.repeat(AGENT_MESSAGE_MAX_LENGTH + 1);
+  it('blocks a reply extended beyond the limit after inserting an AI suggestion', async () => {
+    const suggestionDraft = 'a'.repeat(AGENT_MESSAGE_MAX_LENGTH);
+    const overLimit = `${suggestionDraft}a`;
     const artifact = {
       id: '0193a111-2222-7333-8444-555555555560',
       kind: 'suggested_reply',
@@ -806,7 +803,7 @@ describe('ConversationDetail reply length limit', () => {
       promptVersion: 'suggested-reply-v1',
       traceId: '0193a111-2222-7333-8444-555555555561',
       content: {
-        draft: overLimit,
+        draft: suggestionDraft,
         insufficientContext: false,
         citations: [],
       },
@@ -815,6 +812,10 @@ describe('ConversationDetail reply length limit', () => {
     };
     const calls = mockApi({
       ...routes({ ...DETAIL, suggestedRepliesEnabled: true }),
+      [`POST /api/v1/workspaces/${WS}/conversations/${CID}/typing`]: [
+        200,
+        { active: true, expiresAt: null },
+      ],
       [`POST /api/v1/workspaces/${WS}/conversations/${CID}/agent-assist/suggested-reply`]: [
         200,
         artifact,
@@ -829,6 +830,8 @@ describe('ConversationDetail reply length limit', () => {
       screen.getByRole('button', { name: strings.conversations.detail.insertSuggestion }),
     );
     const composer = await screen.findByLabelText(strings.conversations.detail.composer);
+    expect(composer).toHaveValue(suggestionDraft);
+    fireEvent.change(composer, { target: { value: overLimit } });
     expect(composer).toHaveValue(overLimit);
     expect(
       screen.getByText(
@@ -838,9 +841,7 @@ describe('ConversationDetail reply length limit', () => {
         ),
       ),
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: strings.conversations.detail.send }),
-    ).toBeDisabled();
+    expect(screen.getByRole('button', { name: strings.conversations.detail.send })).toBeDisabled();
     expect(calls.some((call) => call.method === 'POST' && call.url.endsWith('/messages'))).toBe(
       false,
     );
